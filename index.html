@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiet Window · Activity inspector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151d;color:#edf2fa;font:16px/1.5 system-ui}main{max-width:1260px;margin:auto;padding:0 24px}
+header,.row,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:22px 0;border-bottom:1px solid #334150}strong{font-size:21px}small,footer{font:14px monospace;color:#aab8ca}
+h1{font:44px Georgia;margin:28px 0 8px}p{color:#b9c6d8;margin:6px 0 18px}
+button{background:#202936;color:inherit;border:1px solid #435063;padding:11px 18px;border-radius:9px;cursor:pointer;font:600 15px system-ui}
+button:hover,button:focus-visible{border-color:#89dec8}button[aria-pressed=true]{background:#a9efd8;color:#122e29}
+nav{justify-content:start;margin:22px 0}section{border:1px solid #374455;border-radius:16px;padding:24px;background:#19212d}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:25px 0;gap:22px}.metrics b{display:block;font-size:35px;color:#adf4de}
+.track{position:relative;height:84px;background:repeating-linear-gradient(to right,#121922 0,#121922 calc(10% - 1px),#303f51 calc(10% - 1px),#303f51 10%);border-bottom:1px solid #607085}
+.tick,.gap{position:absolute;bottom:0;height:68px;width:4px;background:#ffa769}.gap{background:#65d6ad45;border-left:2px solid #8aeac9;height:100%}
+.axis{display:flex;justify-content:space-between;color:#aab8ca;margin-top:8px;font:14px monospace}
+#note{padding:16px 20px;background:#253347;border-radius:10px;margin-top:19px;font-size:17px}
+footer{margin:22px 0}#warning{color:#ffcb97}#error{color:#ffa769}label{cursor:pointer}.tag{color:#ffbd87}
+@media(max-width:680px){h1{font-size:32px}.metrics{grid-template-columns:1fr}.axis{font-size:10px}button{font-size:13px;padding:9px}section{padding:15px}}
+</style>
+<main>
+<header><strong>Quiet Window</strong><small>Independent Railway experiment · Irham Shafi</small><button id="open">Load trace</button><input hidden id="file" type="file" accept=".json"></header>
+<h1>Why is the worker still awake?</h1>
+<p>Explore outbound requests and the five-minute inactivity threshold.</p>
+<nav><button id="public">Public only</button><button id="all">Include private calls</button><button id="six">Simulate every 6 min</button><button id="off">Stop recurring calls</button><button id="reset">Reset</button></nav>
+<section>
+<div class="row"><strong id="source"></strong><small><span class="tag">▌ Request</span> &nbsp; ▧ Time beyond threshold</small></div>
+<div class="metrics"><div><small>Visible requests</small><b id="count"></b></div><div><small>Longest observed gap</small><b id="longest"></b></div><div><small>Gaps of at least 5 min</small><b id="eligible"></b></div></div>
+<div class="track" id="track"></div>
+<div class="axis" id="axis"></div>
+<div id="note" aria-live="polite"></div>
+</section>
+<p id="warning">Request logs can miss packets. Railway samples inactivity, so a five-minute gap alone cannot confirm sleep.</p>
+<div role="alert" id="error"></div>
+<footer><span>Local analysis · No account connection</span><span>github.com/arham2129/quiet-window</span></footer>
+</main>
+<script id="engine">
+function analyze(trace, publicOnly=false) {
+  const {durationSeconds,events}=trace;
+  if (!Number.isInteger(durationSeconds) || durationSeconds<1 || durationSeconds>86400 ||
+      !Array.isArray(events) || events.length>10000) throw Error('Expected a 1–86400 second window and up to 10,000 events.');
+  for (const event of events) {
+    if (!Number.isInteger(event?.second) || event.second<0 || event.second>=durationSeconds ||
+        !['public','private'].includes(event.network)) throw Error('Check event time and network.');
+  }
+  const visible=events.filter(event=>!publicOnly || event.network==='public');
+  const boundaries=[0,...visible.map(event=>event.second).sort((a,b)=>a-b),durationSeconds];
+  const gaps=[];
+  for(let i=1;i<boundaries.length;i++){
+    const start=boundaries[i-1],end=boundaries[i];
+    if(end>start) gaps.push({start,end,length:end-start});
+  }
+  return {visible, longest:Math.max(...gaps.map(g=>g.length)),eligible:gaps.filter(g=>g.length>=300)};
+}
+function sample(period) {
+  const events=[];
+  for(let second=0;second<1200;second+=period) events.push({second,network:'private'});
+  return {durationSeconds:1200,events};
+}
+</script>
+<script>
+const get=id=>document.getElementById(id);
+let trace=sample(240), imported=false;
+function time(seconds){
+  return Math.floor(seconds/60)+'m'+(seconds%60?' '+seconds%60+'s':'');
+}
+function render(mode) {
+  const limited=mode==='public';
+  const data=analyze(trace,limited);
+  const length=trace.durationSeconds;
+  for(const button of document.querySelectorAll('nav button')) button.setAttribute('aria-pressed',button.id===mode);
+  get('source').textContent=(imported?'Imported trace':'Worker · Simulation')+' / '+time(length);
+  get('count').textContent=data.visible.length;
+  get('longest').textContent=limited?'Unknown':time(data.longest);
+  get('eligible').textContent=limited?'Unknown':data.eligible.length;
+  get('track').replaceChildren();
+  function mark(type,start,width){
+    const node=document.createElement('div');
+    node.className=type;
+    node.style.left='min('+100*start/length+'%, calc(100% - 4px))';
+    if(width) node.style.width=100*width/length+'%';
+    get('track').append(node);
+  }
+  if(!limited) for(const gap of data.eligible) if(gap.length>300) mark('gap',gap.start+300,gap.length-300);
+  for(const event of data.visible)mark('tick',event.second);
+  get('axis').replaceChildren();
+  for(let i=0;i<=5;i++){
+    const label=document.createElement('span');
+    label.textContent=time(Math.round(i*length/5));
+    get('axis').append(label);
+  }
+  get('note').textContent=limited?'Public traffic alone cannot establish inactivity. Include private requests to inspect the gaps.':
+    !data.eligible.length?'Every observed gap is shorter than five minutes. Check periodic calls and connection pools.':
+    'The trace reaches the threshold. A sampling check may miss short windows. Other outbound activity could reset the timer.';
+}
+function simulate(mode,period){
+  imported=false;
+  trace=sample(period);
+  get('error').textContent='';
+  render(mode);
+}
+get('public').onclick=()=>render('public');
+get('all').onclick=()=>render('all');
+get('six').onclick=()=>simulate('six',360);
+get('off').onclick=()=>simulate('off',1200);
+get('reset').onclick=()=>simulate('public',240);
+get('open').onclick=()=>get('file').click();
+get('file').onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file)return;
+  try {
+    if(file.size>1000000)throw Error('File exceeds 1 MB.');
+    const next=JSON.parse(await file.text());
+    analyze(next);
+    trace=next;
+    imported=true;
+    get('error').textContent='';
+    render('all');
+  } catch(error){get('error').textContent='Import failed. '+error.message}
+  event.target.value='';
+};
+render('public');
+</script></html>

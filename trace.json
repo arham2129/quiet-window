@@ -1,0 +1,25 @@
+{
+  "durationSeconds": 1200,
+  "events": [
+    {
+      "second": 0,
+      "network": "private"
+    },
+    {
+      "second": 150,
+      "network": "public"
+    },
+    {
+      "second": 375,
+      "network": "private"
+    },
+    {
+      "second": 790,
+      "network": "private"
+    },
+    {
+      "second": 1020,
+      "network": "private"
+    }
+  ]
+}
